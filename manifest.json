@@ -1,0 +1,20 @@
+{
+  "name": "Çekirdek",
+  "short_name": "Çekirdek",
+  "description": "Alışkanlık tasarımı — bilim tabanlı habit tracker",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0908",
+  "theme_color": "#0a0908",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

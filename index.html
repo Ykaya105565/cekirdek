@@ -1,0 +1,2375 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0908">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Çekirdek">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Çekirdek</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230a0908'/%3E%3Cpath d='M50 20 C 35 35, 30 50, 35 65 Q 50 85, 65 65 C 70 50, 65 35, 50 20 Z M 50 35 C 55 45, 55 55, 50 65 C 45 55, 45 45, 50 35 Z' fill='%23f59e0b'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230a0908'/%3E%3Cpath d='M50 20 C 35 35, 30 50, 35 65 Q 50 85, 65 65 C 70 50, 65 35, 50 20 Z' fill='%23f59e0b'/%3E%3C/svg%3E">
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<style>
+  html, body { margin: 0; padding: 0; background: #0a0908; min-height: 100vh; }
+  body { -webkit-tap-highlight-color: transparent; }
+  #root { min-height: 100vh; }
+  .loader { display: flex; align-items: center; justify-content: center; min-height: 100vh; color: #78716c; font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div id="root"><div class="loader">Çekirdek yükleniyor…</div></div>
+
+<script>
+// localStorage shim — same API as window.storage
+window.storage = {
+  async get(key) {
+    const v = localStorage.getItem(key);
+    return v !== null ? { key, value: v } : null;
+  },
+  async set(key, value) {
+    localStorage.setItem(key, value);
+    return { key, value };
+  },
+  async delete(key) {
+    localStorage.removeItem(key);
+    return { key, deleted: true };
+  },
+  async list(prefix = '') {
+    const keys = Object.keys(localStorage).filter(k => k.startsWith(prefix));
+    return { keys, prefix };
+  }
+};
+
+// Service worker for offline + PWA
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+
+<script type="text/babel" data-presets="react" data-type="module">
+const { useState, useEffect, useMemo, useRef } = React;
+
+// Lucide icons as React components
+const makeLucideComponent = (name) => {
+  return ({ size = 24, className = '', strokeWidth = 2, ...props }) => {
+    const ref = useRef(null);
+    useEffect(() => {
+      if (ref.current && window.lucide) {
+        ref.current.innerHTML = '';
+        const el = document.createElement('i');
+        el.setAttribute('data-lucide', name);
+        ref.current.appendChild(el);
+        window.lucide.createIcons({
+          attrs: { width: size, height: size, 'stroke-width': strokeWidth },
+          nameAttr: 'data-lucide'
+        });
+      }
+    }, [size, strokeWidth]);
+    return React.createElement('span', {
+      ref,
+      className: 'inline-flex items-center justify-center ' + className,
+      style: { width: size, height: size },
+      ...props
+    });
+  };
+};
+
+// Convert PascalCase to kebab-case for lucide names
+const toKebab = (s) => s.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
+
+const ICONS_NEEDED = ['Flame','BookOpen','Brain','Dumbbell','Languages','Code','Heart','Target','Sparkles','Check','Plus','X','Coffee','Sun','Sunset','Moon','ChevronRight','Award','Zap','Clock','Trash2','ArrowLeft','TrendingUp','Play','Pause','Minus','Download','Upload','Settings','Star','Trophy','Link2','Shield','Smile','Meh','Frown','ThumbsUp','MessageCircle','Loader2','Sparkle','Bell','BellOff'];
+
+const LucideIcons = {};
+ICONS_NEEDED.forEach(n => { LucideIcons[n] = makeLucideComponent(toKebab(n)); });
+
+const { Flame, BookOpen, Brain, Dumbbell, Languages, Code, Heart, Target, Sparkles, Check, Plus, X, Coffee, Sun, Sunset, Moon, ChevronRight, Award, Zap, Clock, Trash2, ArrowLeft, TrendingUp, Play, Pause, Minus, Download, Upload, Settings, Star, Trophy, Link2, Shield, Smile, Meh, Frown, ThumbsUp, MessageCircle, Loader2, Sparkle, Bell, BellOff } = LucideIcons;
+
+
+// ===== Storage =====
+const STORAGE_KEY = 'cekirdek:v3';
+const LEGACY_V2_KEY = 'cekirdek:v2';
+const LEGACY_V1_KEY = 'cekirdek:v1';
+
+// ===== Design tokens =====
+const SLOTS = {
+  sabah: { label: 'Sabah',  icon: Coffee,  time: '07:00–10:00', range: [6, 10]  },
+  ogle:  { label: 'Öğle',   icon: Sun,     time: '11:45–14:00', range: [11, 14] },
+  aksam: { label: 'Akşam',  icon: Sunset,  time: '17:30–21:00', range: [16, 21] },
+  gece:  { label: 'Gece',   icon: Moon,    time: '21:00–00:00', range: [21, 24] },
+};
+
+const ICONS = {
+  book: BookOpen, brain: Brain, dumbbell: Dumbbell, language: Languages,
+  code: Code, heart: Heart, zap: Zap, target: Target, sparkles: Sparkles, flame: Flame
+};
+const ICON_CHOICES = Object.keys(ICONS);
+
+const DIFFICULTIES = {
+  1: { label: 'Kolay', xp: 1, color: 'text-emerald-400' },
+  2: { label: 'Orta',  xp: 2, color: 'text-amber-400' },
+  3: { label: 'Zor',   xp: 3, color: 'text-rose-400' },
+};
+
+const MOODS = [
+  { key: 'good',    icon: ThumbsUp, label: 'İyi',    color: 'text-emerald-400' },
+  { key: 'neutral', icon: Meh,      label: 'Normal', color: 'text-stone-400' },
+  { key: 'bad',     icon: Frown,    label: 'Zor',    color: 'text-rose-400' },
+];
+
+const CATEGORIES = ['Zihin', 'Beden', 'Mesleki', 'Bağlantı', 'Yaratıcılık'];
+
+const SCHEDULES = {
+  daily:    { label: 'Her gün',       days: [0,1,2,3,4,5,6] },
+  weekdays: { label: 'Hafta içi',     days: [1,2,3,4,5] },
+  weekends: { label: 'Hafta sonu',    days: [0,6] },
+  custom:   { label: 'Özel',          days: null },
+};
+
+const QUOTES = [
+  { t: 'Alışkanlık, öz-gelişimin bileşik faizidir.', a: 'James Clear' },
+  { t: 'Hayatınız bugün sahip olduğunuz alışkanlıklardan başka bir şey değildir.', a: 'William James' },
+  { t: 'Disiplin, uzun vadeli hedefler ile anlık arzular arasında köprü kurar.', a: 'Jim Rohn' },
+  { t: 'Küçük bir değişim, zamanla büyük bir fark yaratır.', a: 'Atomic Habits' },
+  { t: 'Motivasyonu beklemiyorum. Her gün çalışıyorum.', a: 'Chuck Close' },
+  { t: 'Yapılan şey yeterli değilse, yapılmayan şey önemlidir.', a: 'Şeyh Edebali' },
+  { t: 'Alışkanlık hayatı kolaylaştırır, çünkü bir davranış otomatikleştiğinde beyin dinlenir.', a: 'Charles Duhigg' },
+  { t: 'Beceri, zaten bildiğin şeyi yaparken geliştiğin şeydir.', a: 'Atul Gawande' },
+  { t: 'Kimliğinle oy verdiğin her küçük eylem, o kişi olmaya bir adımdır.', a: 'Atomic Habits' },
+  { t: 'Güç, tekrarlanan şeyden gelir; erdem, alışkanlık haline gelendir.', a: 'Aristoteles' },
+  { t: 'Her gün ufak bir iyi alışkanlık, her gün ufak bir mucize.', a: '—' },
+  { t: 'Kendine karşı nazik olmak, disiplinin düşmanı değil, temelidir.', a: 'Kristin Neff' },
+  { t: 'Mükemmeli bekleme. Sürekliliği seç.', a: '—' },
+  { t: 'Çok büyük hedeflerin olsun, ama bugün küçük bir şey yap.', a: '—' },
+  { t: 'İki dakika kuralı: ne olursa olsun iki dakika başla.', a: 'David Allen' },
+];
+
+// ===== Achievements =====
+const ACHIEVEMENTS = [
+  { id: 'first',     name: 'İlk Adım',      desc: 'İlk alışkanlığı tamamla',              icon: Check,     check: s => totalDone(s) >= 1 },
+  { id: 'three',     name: 'Üçlü',          desc: '3 farklı gün tamamla',                 icon: Star,      check: s => distinctDays(s) >= 3 },
+  { id: 'week',      name: 'Hafta',         desc: '7 günlük seri',                        icon: Flame,     check: s => maxStreakEver(s) >= 7 },
+  { id: 'fortnight', name: 'İki Hafta',     desc: '14 günlük seri',                       icon: Flame,     check: s => maxStreakEver(s) >= 14 },
+  { id: 'month',     name: 'Ay',            desc: '30 günlük seri',                       icon: Award,     check: s => maxStreakEver(s) >= 30 },
+  { id: 'nucleus',   name: 'Çekirdek',      desc: '66 günlük seri — alışkanlık oldu',     icon: Sparkles,  check: s => maxStreakEver(s) >= 66 },
+  { id: 'hundred',   name: 'Yüz',           desc: '100 toplam tamamlama',                 icon: Target,    check: s => totalDone(s) >= 100 },
+  { id: 'identity',  name: 'Kimlik',        desc: 'Bir alışkanlıkta 100 tekrar',          icon: Trophy,    check: s => (s.habits || []).some(h => totalDoneFor(h) >= 100) },
+  { id: 'year',      name: 'Yıl',           desc: '365 günlük seri',                      icon: Trophy,    check: s => maxStreakEver(s) >= 365 },
+  { id: 'compound',  name: 'Bileşik',       desc: '500 toplam tamamlama',                 icon: TrendingUp, check: s => totalDone(s) >= 500 },
+  { id: 'five',      name: 'Beşli',         desc: '5 aktif alışkanlık',                   icon: Link2,     check: s => (s.habits || []).length >= 5 },
+  { id: 'keystone',  name: 'Temel Taş',     desc: 'Keystone alışkanlıkta 30 gün seri',    icon: Shield,    check: s => (s.habits || []).some(h => h.keystone && currentStreakFor(h) >= 30) },
+  { id: 'review',    name: 'Pazar Düşüncesi', desc: 'İlk haftalık review',                icon: BookOpen,  check: s => (s.reviews || []).length >= 1 },
+  { id: 'fresh',     name: 'Taze Başlangıç', desc: 'Pazartesi ya da ay başı alışkanlık ekle', icon: Coffee, check: s => (s.habits || []).some(h => isFreshStart(new Date(h.createdAt))) },
+];
+
+// ===== Date helpers =====
+const dateKey = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const currentSlot = () => {
+  const h = new Date().getHours();
+  for (const [k, s] of Object.entries(SLOTS)) if (h >= s.range[0] && h < s.range[1]) return k;
+  return 'gece';
+};
+const TURKISH_DAYS = ['Pzr', 'Pzt', 'Sal', 'Çrş', 'Prş', 'Cum', 'Cmt'];
+const TURKISH_DAYS_FULL = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const TURKISH_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const isFreshStart = (d) => {
+  const day = d.getDay();
+  const date = d.getDate();
+  return day === 1 || date === 1; // Monday or first of month
+};
+const isSunday = (d) => d.getDay() === 0;
+
+// ===== Habit logic =====
+const habitScheduledOn = (habit, date) => {
+  const dow = date.getDay();
+  if (!habit.schedule || habit.schedule.type === 'daily') return true;
+  if (habit.schedule.type === 'weekdays') return dow >= 1 && dow <= 5;
+  if (habit.schedule.type === 'weekends') return dow === 0 || dow === 6;
+  if (habit.schedule.type === 'custom') return habit.schedule.days?.includes(dow);
+  return true;
+};
+
+const isHabitDoneOn = (habit, dateStr) => {
+  const entry = habit.log?.[dateStr];
+  if (!entry) return false;
+  if (habit.type === 'binary') return !!entry.done;
+  if (habit.type === 'count' || habit.type === 'duration') {
+    return (entry.value || 0) >= (habit.target || 1);
+  }
+  return false;
+};
+
+const currentStreakFor = (habit) => {
+  let streak = 0;
+  let d = new Date();
+  const todayKey = dateKey(d);
+  const todayDone = isHabitDoneOn(habit, todayKey);
+  if (!todayDone) d = addDays(d, -1);
+  for (let i = 0; i < 400; i++) {
+    if (!habitScheduledOn(habit, d)) { d = addDays(d, -1); continue; }
+    if (isHabitDoneOn(habit, dateKey(d))) streak++;
+    else break;
+    d = addDays(d, -1);
+  }
+  return streak;
+};
+
+const maxStreakFor = (habit) => {
+  if (!habit.log) return 0;
+  const dates = Object.keys(habit.log)
+    .filter(k => isHabitDoneOn(habit, k))
+    .sort();
+  if (!dates.length) return 0;
+  let longest = 1, current = 1;
+  for (let i = 1; i < dates.length; i++) {
+    const a = new Date(dates[i - 1]);
+    const b = new Date(dates[i]);
+    const diff = Math.round((b - a) / 86400000);
+    if (diff === 1) { current++; longest = Math.max(longest, current); }
+    else current = 1;
+  }
+  return longest;
+};
+
+const totalDoneFor = (habit) => {
+  if (!habit.log) return 0;
+  return Object.keys(habit.log).filter(k => isHabitDoneOn(habit, k)).length;
+};
+
+const totalDone = (state) => (state.habits || []).reduce((acc, h) => acc + totalDoneFor(h), 0);
+const maxStreakEver = (state) => {
+  let m = 0;
+  (state.habits || []).forEach(h => { m = Math.max(m, maxStreakFor(h), currentStreakFor(h)); });
+  return m;
+};
+const distinctDays = (state) => {
+  const s = new Set();
+  (state.habits || []).forEach(h => {
+    Object.keys(h.log || {}).forEach(k => { if (isHabitDoneOn(h, k)) s.add(k); });
+  });
+  return s.size;
+};
+
+const calcXP = (state) => {
+  let xp = 0;
+  (state.habits || []).forEach(h => {
+    const mult = (h.difficulty || 2) * (h.keystone ? 2 : 1);
+    xp += totalDoneFor(h) * 10 * mult;
+  });
+  // bonus for current streaks
+  (state.habits || []).forEach(h => {
+    const streak = currentStreakFor(h);
+    if (streak >= 7)   xp += 50;
+    if (streak >= 30)  xp += 200;
+    if (streak >= 66)  xp += 500;
+    if (streak >= 100) xp += 1000;
+    if (streak >= 365) xp += 5000;
+  });
+  return xp;
+};
+
+const xpToLevel = (xp) => {
+  // Exponential curve: level n requires n^2 * 100 XP total
+  let level = 1;
+  while ((level * level) * 100 <= xp) level++;
+  const currentLevelStart = (level - 1) * (level - 1) * 100;
+  const nextLevelStart = level * level * 100;
+  const progress = (xp - currentLevelStart) / (nextLevelStart - currentLevelStart);
+  return { level, xp, progress, next: nextLevelStart - xp };
+};
+
+const momentum = (habits) => {
+  const now = new Date();
+  let recent = 0, recentTotal = 0, older = 0, olderTotal = 0;
+  for (let i = 0; i < 30; i++) {
+    const d = addDays(now, -i);
+    const k = dateKey(d);
+    habits.forEach(h => {
+      if (!habitScheduledOn(h, d)) return;
+      const w = (h.difficulty || 2);
+      const done = isHabitDoneOn(h, k) ? 1 : 0;
+      if (i < 14) { recent += done * w; recentTotal += w; }
+      else { older += done * w; olderTotal += w; }
+    });
+  }
+  const recentAvg = recentTotal ? recent / recentTotal : 0;
+  const olderAvg = olderTotal ? older / olderTotal : 0;
+  return {
+    score: Math.round(recentAvg * 100),
+    trend: recentAvg - olderAvg,
+  };
+};
+
+const identityPct = (habit) => Math.min(100, Math.round((totalDoneFor(habit) / 100) * 100));
+
+// ===== Audio feedback =====
+let audioCtx = null;
+const getAudio = () => {
+  if (!audioCtx && typeof window !== 'undefined') {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch {}
+  }
+  return audioCtx;
+};
+
+const playTone = (frequency = 800, duration = 0.1, type = 'sine') => {
+  const ctx = getAudio();
+  if (!ctx) return;
+  try {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = frequency;
+    osc.type = type;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch {}
+};
+
+const playCheck = () => { playTone(880, 0.08); setTimeout(() => playTone(1320, 0.12), 60); };
+const playMilestone = () => {
+  [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => playTone(f, 0.15), i * 100));
+};
+
+// ===== Component =====
+function Cekirdek() {
+  const [state, setState] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState('bugun');
+  const [addingHabit, setAddingHabit] = useState(false);
+  const [selectedHabit, setSelectedHabit] = useState(null);
+  const [viewDate, setViewDate] = useState(new Date());
+  const [showSettings, setShowSettings] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+  const [timerHabit, setTimerHabit] = useState(null);
+  const [celebration, setCelebration] = useState(null);
+  const [soundOn, setSoundOn] = useState(true);
+  const [toast, setToast] = useState(null);
+  const [showCoach, setShowCoach] = useState(false);
+
+  // Load
+  useEffect(() => {
+    (async () => {
+      try {
+        let res = await window.storage.get(STORAGE_KEY);
+        if (res?.value) { setState(JSON.parse(res.value)); setLoading(false); return; }
+      } catch {}
+      try {
+        const v2 = await window.storage.get(LEGACY_V2_KEY);
+        if (v2?.value) { setState(migrateV2(JSON.parse(v2.value))); setLoading(false); return; }
+      } catch {}
+      try {
+        const v1 = await window.storage.get(LEGACY_V1_KEY);
+        if (v1?.value) { setState(migrateV1(JSON.parse(v1.value))); setLoading(false); return; }
+      } catch {}
+      setState(defaultState());
+      setLoading(false);
+    })();
+  }, []);
+
+  // Save
+  useEffect(() => {
+    if (!loading && state) {
+      window.storage.set(STORAGE_KEY, JSON.stringify(state)).catch(console.error);
+    }
+  }, [state, loading]);
+
+  // Check achievements after each state change
+  useEffect(() => {
+    if (!state || loading) return;
+    const unlocked = state.achievements || [];
+    const newlyUnlocked = [];
+    ACHIEVEMENTS.forEach(a => {
+      if (!unlocked.includes(a.id) && a.check(state)) newlyUnlocked.push(a);
+    });
+    if (newlyUnlocked.length > 0) {
+      setState(prev => ({ ...prev, achievements: [...unlocked, ...newlyUnlocked.map(a => a.id)] }));
+      setCelebration({ type: 'achievement', data: newlyUnlocked[0] });
+      if (soundOn) playMilestone();
+    }
+  }, [state, loading, soundOn]);
+
+  // Detect streak milestones by comparing with previous streaks
+  const prevStreaksRef = useRef({});
+  useEffect(() => {
+    if (!state || loading) return;
+    const MILESTONES = [7, 14, 30, 66, 100, 365];
+    const current = {};
+    (state.habits || []).forEach(h => {
+      current[h.id] = currentStreakFor(h);
+    });
+    // Compare to previous
+    for (const id of Object.keys(current)) {
+      const prev = prevStreaksRef.current[id];
+      const now = current[id];
+      if (prev !== undefined && now > prev && MILESTONES.includes(now)) {
+        const habit = state.habits.find(h => h.id === id);
+        if (habit) {
+          setCelebration({ type: 'streak', data: { habit, streak: now } });
+          if (soundOn) playMilestone();
+        }
+      }
+    }
+    prevStreaksRef.current = current;
+  }, [state, loading, soundOn]);
+
+  const quoteOfDay = useMemo(() => {
+    const today = new Date();
+    const seed = today.getFullYear() * 1000 + today.getMonth() * 31 + today.getDate();
+    return QUOTES[seed % QUOTES.length];
+  }, []);
+
+  if (loading || !state) {
+    return (
+      <div className="min-h-screen bg-[#0a0908] text-stone-300 flex items-center justify-center font-['Geist',sans-serif]">
+        <div className="text-sm tracking-widest uppercase opacity-50">Yükleniyor…</div>
+      </div>
+    );
+  }
+
+  const habits = state.habits || [];
+  const slot = currentSlot();
+  const mom = momentum(habits);
+  const level = xpToLevel(calcXP(state));
+
+  const toggleHabit = (habit, dateStr, moodKey) => {
+    setState(prev => {
+      const newHabits = prev.habits.map(h => {
+        if (h.id !== habit.id) return h;
+        const log = { ...(h.log || {}) };
+        const entry = log[dateStr] || {};
+        if (h.type === 'binary') {
+          log[dateStr] = { ...entry, done: !entry.done, mood: moodKey || entry.mood, ts: Date.now() };
+        } else {
+          const current = entry.value || 0;
+          log[dateStr] = { ...entry, value: current + (h.step || 1), mood: moodKey || entry.mood, ts: Date.now() };
+        }
+        return { ...h, log };
+      });
+      return { ...prev, habits: newHabits };
+    });
+    if (soundOn) playCheck();
+  };
+
+  const addValue = (habit, dateStr, delta) => {
+    setState(prev => ({
+      ...prev,
+      habits: prev.habits.map(h => {
+        if (h.id !== habit.id) return h;
+        const log = { ...(h.log || {}) };
+        const entry = log[dateStr] || {};
+        const newVal = Math.max(0, (entry.value || 0) + delta);
+        log[dateStr] = { ...entry, value: newVal, ts: Date.now() };
+        return { ...h, log };
+      })
+    }));
+    if (soundOn && delta > 0) playTone(600, 0.05);
+  };
+
+  const addHabit = (habit) => {
+    setState(prev => ({
+      ...prev,
+      habits: [...(prev.habits || []), {
+        ...habit,
+        id: 'h' + Date.now(),
+        log: {},
+        createdAt: Date.now()
+      }]
+    }));
+    setAddingHabit(false);
+    setToast('Alışkanlık eklendi ✓');
+  };
+
+  const deleteHabit = (id) => {
+    setState(prev => ({ ...prev, habits: prev.habits.filter(h => h.id !== id) }));
+    setSelectedHabit(null);
+  };
+
+  const updateHabit = (id, updates) => {
+    setState(prev => ({ ...prev, habits: prev.habits.map(h => h.id === id ? { ...h, ...updates } : h) }));
+  };
+
+  const setMood = (habit, dateStr, moodKey) => {
+    setState(prev => ({
+      ...prev,
+      habits: prev.habits.map(h => {
+        if (h.id !== habit.id) return h;
+        const log = { ...(h.log || {}) };
+        log[dateStr] = { ...(log[dateStr] || {}), mood: moodKey };
+        return { ...h, log };
+      })
+    }));
+  };
+
+  const saveReview = (review) => {
+    setState(prev => ({
+      ...prev,
+      reviews: [...(prev.reviews || []), { ...review, date: dateKey(new Date()) }]
+    }));
+    setShowReview(false);
+    setToast('Review kaydedildi. Pazar düşüncesi: hafta netleşti.');
+  };
+
+  const exportJson = () => {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cekirdek-${dateKey(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setToast('Dışa aktarıldı');
+  };
+
+  const importJson = (file) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = JSON.parse(e.target.result);
+        if (Array.isArray(data.habits)) {
+          setState(data);
+          setToast('İçe aktarıldı ✓');
+        }
+      } catch { setToast('Geçersiz dosya'); }
+    };
+    reader.readAsText(file);
+  };
+
+  const fresh = isFreshStart(new Date());
+  const sunday = isSunday(new Date());
+  const hasReviewThisWeek = (state.reviews || []).some(r => {
+    const d = new Date(r.date);
+    const now = new Date();
+    const diff = Math.abs(now - d) / 86400000;
+    return diff < 7;
+  });
+
+  return (
+    <div className="min-h-screen bg-[#0a0908] text-stone-100 font-['Geist',sans-serif] antialiased">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap');
+        body { background: #0a0908; }
+        .serif { font-family: 'Instrument Serif', serif; }
+        .mono { font-family: 'Geist Mono', monospace; }
+        .grain::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.015) 1px, transparent 0); background-size: 3px 3px; pointer-events: none; }
+        @keyframes flame { 0%,100% { transform: scale(1) rotate(-2deg);} 50% { transform: scale(1.1) rotate(2deg);} }
+        .flame-anim { animation: flame 2s ease-in-out infinite; }
+        @keyframes slideUp { from {opacity:0; transform: translateY(8px);} to {opacity:1; transform: translateY(0);} }
+        .slide-up { animation: slideUp 0.4s ease-out both; }
+        @keyframes pulse-ring { 0%{box-shadow:0 0 0 0 rgba(251,146,60,0.5);} 100%{box-shadow:0 0 0 14px rgba(251,146,60,0);} }
+        .pulse-ring { animation: pulse-ring 1.2s ease-out; }
+        @keyframes confetti-fall { 0% { transform: translateY(-10vh) rotate(0); opacity: 1; } 100% { transform: translateY(100vh) rotate(720deg); opacity: 0; } }
+        .confetti { position: fixed; width: 8px; height: 8px; top: 0; animation: confetti-fall 2.5s ease-in forwards; pointer-events: none; z-index: 99; }
+        @keyframes pop-in { 0% {transform: scale(0.6); opacity: 0;} 60% {transform: scale(1.1);} 100% {transform: scale(1); opacity: 1;} }
+        .pop-in { animation: pop-in 0.5s ease-out; }
+        @keyframes toast-in { 0%{opacity:0; transform: translateY(20px);} 100%{opacity:1; transform: translateY(0);} }
+        .toast-in { animation: toast-in 0.3s ease-out; }
+      `}</style>
+
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute -top-40 -left-40 w-96 h-96 bg-amber-600/5 rounded-full blur-3xl" />
+        <div className="absolute top-1/2 -right-40 w-96 h-96 bg-rose-900/5 rounded-full blur-3xl" />
+      </div>
+
+      <div className="relative max-w-xl mx-auto px-5 pb-32">
+        <Header
+          onAdd={() => setAddingHabit(true)}
+          onSettings={() => setShowSettings(true)}
+          onCoach={() => setShowCoach(true)}
+          level={level}
+        />
+
+        {fresh && (
+          <FreshStartBanner date={new Date()} />
+        )}
+
+        {sunday && !hasReviewThisWeek && (
+          <ReviewBanner onClick={() => setShowReview(true)} />
+        )}
+
+        {view === 'bugun' && (
+          <BugunView
+            habits={habits}
+            slot={slot}
+            mom={mom}
+            level={level}
+            quote={quoteOfDay}
+            viewDate={viewDate}
+            setViewDate={setViewDate}
+            toggleHabit={toggleHabit}
+            addValue={addValue}
+            setMood={setMood}
+            setTimerHabit={setTimerHabit}
+            setSelectedHabit={setSelectedHabit}
+          />
+        )}
+        {view === 'alışkanlıklar' && (
+          <HabitsView habits={habits} setSelectedHabit={setSelectedHabit} />
+        )}
+        {view === 'istatistik' && (
+          <StatsView habits={habits} state={state} mom={mom} level={level} />
+        )}
+      </div>
+
+      <BottomNav view={view} setView={setView} />
+
+      {addingHabit && (
+        <AddHabitModal onClose={() => setAddingHabit(false)} onAdd={addHabit} />
+      )}
+      {selectedHabit && (
+        <HabitDetail
+          habit={state.habits.find(h => h.id === selectedHabit)}
+          onClose={() => setSelectedHabit(null)}
+          onDelete={deleteHabit}
+          onUpdate={updateHabit}
+          toggleHabit={toggleHabit}
+          addValue={addValue}
+          setTimerHabit={setTimerHabit}
+        />
+      )}
+      {showSettings && (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          soundOn={soundOn}
+          setSoundOn={setSoundOn}
+          exportJson={exportJson}
+          importJson={importJson}
+          state={state}
+          apiKey={state.apiKey || ''}
+          setApiKey={(k) => setState(prev => ({ ...prev, apiKey: k }))}
+          resetData={() => { setState(defaultState()); setShowSettings(false); setToast('Tüm veri silindi'); }}
+        />
+      )}
+      {showReview && (
+        <ReviewModal
+          onClose={() => setShowReview(false)}
+          onSave={saveReview}
+          state={state}
+        />
+      )}
+      {timerHabit && (
+        <TimerModal
+          habit={timerHabit}
+          onClose={() => setTimerHabit(null)}
+          onComplete={(minutes) => {
+            addValue(timerHabit, dateKey(new Date()), minutes);
+            setTimerHabit(null);
+          }}
+          soundOn={soundOn}
+        />
+      )}
+      {celebration && (
+        <CelebrationOverlay
+          data={celebration}
+          onClose={() => setCelebration(null)}
+        />
+      )}
+      {toast && (
+        <Toast message={toast} onClose={() => setToast(null)} />
+      )}
+      {showCoach && (
+        <CoachModal
+          state={state}
+          onClose={() => setShowCoach(false)}
+          onSaveNote={(text) => setState(prev => ({
+            ...prev,
+            coachNotes: [{ text, ts: Date.now() }, ...(prev.coachNotes || [])].slice(0, 20)
+          }))}
+        />
+      )}
+    </div>
+  );
+}
+
+// ===== Header =====
+function Header({ onAdd, onSettings, onCoach, level }) {
+  return (
+    <header className="pt-8 pb-5">
+      <div className="flex items-baseline justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Çekirdek</div>
+            <div className="text-[10px] text-amber-500/70 mono tracking-wider">· L{level.level}</div>
+          </div>
+          <h1 className="serif text-4xl italic mt-1 text-stone-100">{greeting()}</h1>
+          <div className="text-xs text-stone-500 mt-1 mono">{formatDate(new Date())}</div>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={onCoach}
+            className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-900/60 to-stone-900 border border-amber-800/40 flex items-center justify-center hover:border-amber-600/60 transition"
+            title="AI Koç"
+          >
+            <Sparkle size={15} className="text-amber-400" />
+          </button>
+          <button
+            onClick={onSettings}
+            className="w-10 h-10 rounded-full bg-stone-900/80 border border-stone-800 flex items-center justify-center hover:bg-stone-800 transition"
+          >
+            <Settings size={16} className="text-stone-400" />
+          </button>
+          <button
+            onClick={onAdd}
+            className="w-10 h-10 rounded-full bg-stone-900/80 border border-stone-800 flex items-center justify-center hover:bg-stone-800 transition"
+          >
+            <Plus size={18} className="text-stone-400" />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+// ===== Fresh start banner =====
+function FreshStartBanner({ date }) {
+  const isMonday = date.getDay() === 1;
+  const isFirst = date.getDate() === 1;
+  const msg = isFirst ? `${TURKISH_MONTHS[date.getMonth()]} ayının ilk günü` : 'Pazartesi';
+  return (
+    <div className="mb-4 p-4 rounded-2xl bg-gradient-to-br from-amber-950/40 to-stone-900/40 border border-amber-900/40 slide-up">
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
+          <Sparkles size={14} className="text-amber-400" />
+        </div>
+        <div>
+          <div className="text-[10px] tracking-[0.25em] uppercase text-amber-400/80 mono">Taze Başlangıç</div>
+          <div className="serif italic text-lg text-stone-100 mt-0.5">{msg}. İyi bir gün yeni bir çekirdek ekmek için.</div>
+          <div className="text-[11px] text-stone-500 mt-1">Dai & Milkman, 2014 — fresh start effect</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Review banner =====
+function ReviewBanner({ onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full mb-4 p-4 rounded-2xl bg-gradient-to-br from-stone-900/80 to-stone-950/80 border border-stone-800 text-left slide-up hover:border-amber-800/50 transition"
+    >
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-full bg-stone-800 flex items-center justify-center shrink-0">
+          <BookOpen size={14} className="text-amber-400" />
+        </div>
+        <div className="flex-1">
+          <div className="text-[10px] tracking-[0.25em] uppercase text-stone-500 mono">Pazar Düşüncesi</div>
+          <div className="serif italic text-base text-stone-100 mt-0.5">Haftayı review etmeye ne dersin?</div>
+        </div>
+        <ChevronRight size={16} className="text-stone-500" />
+      </div>
+    </button>
+  );
+}
+
+// ===== Bottom nav =====
+function BottomNav({ view, setView }) {
+  return (
+    <nav className="fixed bottom-0 inset-x-0 bg-[#0a0908]/95 backdrop-blur-xl border-t border-stone-900 z-40">
+      <div className="max-w-xl mx-auto px-5 py-3 flex justify-around">
+        {[
+          { key: 'bugun', label: 'Bugün', Icon: Flame },
+          { key: 'alışkanlıklar', label: 'Alışkanlıklar', Icon: Target },
+          { key: 'istatistik', label: 'İstatistik', Icon: TrendingUp },
+        ].map(({ key, label, Icon }) => (
+          <button
+            key={key}
+            onClick={() => setView(key)}
+            className={`flex flex-col items-center gap-1 px-4 py-1 ${view === key ? 'text-amber-400' : 'text-stone-500'}`}
+          >
+            <Icon size={18} />
+            <span className="text-[10px] tracking-wider uppercase mono">{label}</span>
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+// ===== Today view =====
+function BugunView({ habits, slot, mom, level, quote, viewDate, setViewDate, toggleHabit, addValue, setMood, setTimerHabit, setSelectedHabit }) {
+  const dk = dateKey(viewDate);
+  const isToday = dateKey(new Date()) === dk;
+
+  const grouped = {};
+  for (const k of Object.keys(SLOTS)) grouped[k] = [];
+  habits.forEach(h => {
+    if (!habitScheduledOn(h, viewDate)) return;
+    const s = h.slot && SLOTS[h.slot] ? h.slot : 'sabah';
+    grouped[s].push(h);
+  });
+
+  return (
+    <div className="space-y-5 slide-up">
+      {/* Momentum + Level card */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-stone-900/80 to-stone-950/80 border border-stone-800/60 p-6 grain">
+        <div className="flex items-end justify-between">
+          <div>
+            <div className="text-[10px] tracking-[0.25em] uppercase text-stone-500 mono">Momentum</div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <div className="serif text-7xl text-stone-100 leading-none">{mom.score}</div>
+              <div className="text-stone-500 mono text-sm">/ 100</div>
+            </div>
+            <div className={`text-xs mt-2 mono flex items-center gap-1 ${
+              mom.trend > 0.05 ? 'text-emerald-400' : mom.trend < -0.05 ? 'text-rose-400' : 'text-stone-500'
+            }`}>
+              {mom.trend > 0.05 ? '↗' : mom.trend < -0.05 ? '↘' : '→'}
+              {mom.trend > 0 ? '+' : ''}{Math.round(mom.trend * 100)}% · son 14 gün
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[10px] tracking-[0.25em] uppercase text-stone-500 mono">Seviye</div>
+            <div className="serif italic text-4xl text-amber-300/90 mt-1">L{level.level}</div>
+            <div className="text-[10px] text-stone-500 mono mt-1">{level.xp.toLocaleString('tr')} XP</div>
+          </div>
+        </div>
+        <div className="mt-4">
+          <div className="h-1 bg-stone-800 rounded overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-600 to-amber-400"
+              style={{ width: (level.progress * 100) + '%' }}
+            />
+          </div>
+          <div className="flex justify-between text-[9px] text-stone-600 mono mt-1.5 tracking-wider">
+            <span>L{level.level}</span>
+            <span>{level.next} XP kaldı</span>
+            <span>L{level.level + 1}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Quote card */}
+      <div className="rounded-2xl bg-stone-950/40 border border-stone-900/70 p-5 relative">
+        <div className="text-[9px] tracking-[0.3em] uppercase text-stone-600 mono mb-2">Günün Alıntısı</div>
+        <div className="serif italic text-lg text-stone-200 leading-snug">"{quote.t}"</div>
+        <div className="text-xs text-stone-500 mono mt-2">— {quote.a}</div>
+      </div>
+
+      {/* Date navigator */}
+      <div className="flex items-center justify-between text-xs mono">
+        <button onClick={() => setViewDate(addDays(viewDate, -1))} className="text-stone-500 hover:text-stone-300 px-3 py-1">← Önceki</button>
+        {!isToday && (
+          <button onClick={() => setViewDate(new Date())} className="text-amber-400 tracking-wider uppercase">Bugüne dön</button>
+        )}
+        <button onClick={() => setViewDate(addDays(viewDate, 1))} className="text-stone-500 hover:text-stone-300 px-3 py-1 disabled:opacity-30" disabled={isToday}>Sonraki →</button>
+      </div>
+
+      {/* Slots */}
+      {Object.keys(SLOTS).map(slotKey => {
+        const slotHabits = grouped[slotKey];
+        if (!slotHabits.length) return null;
+        const isActive = slotKey === slot && isToday;
+        const SlotIcon = SLOTS[slotKey].icon;
+        return (
+          <section key={slotKey} className={isActive ? '' : 'opacity-80'}>
+            <div className="flex items-center gap-3 mb-3 px-1">
+              <SlotIcon size={14} className={isActive ? 'text-amber-400' : 'text-stone-500'} />
+              <div className={`text-[10px] tracking-[0.3em] uppercase mono ${isActive ? 'text-amber-400' : 'text-stone-500'}`}>{SLOTS[slotKey].label}</div>
+              <div className="text-[10px] text-stone-600 mono">{SLOTS[slotKey].time}</div>
+              {isActive && <div className="ml-auto text-[10px] text-amber-400/80 mono tracking-wider uppercase">● Aktif</div>}
+            </div>
+            <div className="space-y-2">
+              {slotHabits.map(h => (
+                <HabitRow
+                  key={h.id}
+                  habit={h}
+                  dateStr={dk}
+                  onToggle={(mood) => toggleHabit(h, dk, mood)}
+                  onAddValue={(delta) => addValue(h, dk, delta)}
+                  onSetMood={(m) => setMood(h, dk, m)}
+                  onTimer={() => setTimerHabit(h)}
+                  onOpen={() => setSelectedHabit(h.id)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+
+      {habits.length === 0 && <EmptyState />}
+
+      {/* Not scheduled today hint */}
+      {habits.length > 0 && Object.values(grouped).every(arr => arr.length === 0) && (
+        <div className="text-center py-8 text-sm text-stone-500 serif italic">
+          Bugün planlı alışkanlık yok. Dinlenme de bir alışkanlıktır.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ===== Habit row =====
+function HabitRow({ habit, dateStr, onToggle, onAddValue, onSetMood, onTimer, onOpen }) {
+  const entry = habit.log?.[dateStr];
+  const done = isHabitDoneOn(habit, dateStr);
+  const streak = currentStreakFor(habit);
+  const Icon = ICONS[habit.icon] || Target;
+  const value = entry?.value || 0;
+  const target = habit.target || 1;
+  const pct = habit.type === 'binary' ? (done ? 100 : 0) : Math.min(100, Math.round((value / target) * 100));
+
+  return (
+    <div className={`group relative rounded-2xl border transition-all overflow-hidden ${
+      done ? 'bg-amber-950/20 border-amber-900/40' : 'bg-stone-950/60 border-stone-900 hover:border-stone-800'
+    }`}>
+      {/* Progress bar (for count/duration) */}
+      {habit.type !== 'binary' && !done && (
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute bottom-0 left-0 h-full bg-amber-500/5" style={{ width: pct + '%' }} />
+        </div>
+      )}
+      <div className="relative flex items-center gap-3 p-4">
+        {/* Check/Type button */}
+        {habit.type === 'binary' ? (
+          <button
+            onClick={() => onToggle()}
+            className={`relative shrink-0 w-11 h-11 rounded-full border-2 flex items-center justify-center transition-all ${
+              done ? 'bg-amber-500 border-amber-500 text-stone-950 pulse-ring' : 'border-stone-700 hover:border-stone-500 text-stone-600'
+            }`}
+          >
+            {done ? <Check size={18} strokeWidth={3} /> : <Icon size={16} />}
+          </button>
+        ) : (
+          <div className="shrink-0 w-11 h-11 rounded-full border-2 border-stone-800 flex items-center justify-center bg-stone-950">
+            {done ? <Check size={16} className="text-amber-400" /> : <Icon size={14} className="text-stone-400" />}
+          </div>
+        )}
+
+        <button onClick={onOpen} className="flex-1 text-left min-w-0">
+          <div className="flex items-center gap-2 mb-0.5">
+            <div className={`truncate text-sm ${done ? 'text-stone-200' : 'text-stone-100'}`}>{habit.name}</div>
+            {habit.keystone && <Shield size={10} className="text-amber-500 shrink-0" />}
+            {streak >= 3 && (
+              <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
+                <Flame size={10} className="flame-anim" />
+                <span className="text-[10px] mono font-medium">{streak}</span>
+              </div>
+            )}
+          </div>
+          {habit.identity && <div className="serif italic text-xs text-stone-500 truncate">{habit.identity}</div>}
+          {habit.type !== 'binary' && (
+            <div className="text-[11px] text-stone-500 mono mt-0.5">
+              {value} / {target} {habit.unit || ''}
+            </div>
+          )}
+        </button>
+
+        {/* Controls for count/duration */}
+        {habit.type === 'count' && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button onClick={() => onAddValue(-1)} className="w-7 h-7 rounded-lg bg-stone-900 border border-stone-800 text-stone-400 hover:text-stone-200"><Minus size={12} className="mx-auto" /></button>
+            <button onClick={() => onAddValue(1)} className="w-7 h-7 rounded-lg bg-stone-900 border border-stone-800 text-stone-400 hover:text-amber-400"><Plus size={12} className="mx-auto" /></button>
+          </div>
+        )}
+        {habit.type === 'duration' && (
+          <button onClick={onTimer} className="shrink-0 w-9 h-9 rounded-lg bg-stone-900 border border-stone-800 text-amber-400 hover:bg-stone-800 flex items-center justify-center">
+            <Play size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* Mood strip (shown if done and no mood yet, or to change) */}
+      {done && (
+        <div className="relative flex items-center gap-2 px-4 pb-3 border-t border-stone-900/50 pt-2">
+          <div className="text-[9px] tracking-[0.2em] uppercase text-stone-600 mono">Nasıldı?</div>
+          {MOODS.map(m => {
+            const Mi = m.icon;
+            const active = entry?.mood === m.key;
+            return (
+              <button
+                key={m.key}
+                onClick={() => onSetMood(m.key)}
+                className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
+                  active ? 'bg-stone-800' : 'hover:bg-stone-900'
+                }`}
+              >
+                <Mi size={11} className={active ? m.color : 'text-stone-600'} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="text-center py-16 px-6">
+      <div className="serif italic text-2xl text-stone-400 mb-3">Henüz çekirdek yok.</div>
+      <div className="text-sm text-stone-500 max-w-sm mx-auto leading-relaxed">
+        Küçük başla. Günde iki dakikalık bir şey bile yeterli. Üstteki <Plus size={14} className="inline" /> düğmesine dokun.
+      </div>
+    </div>
+  );
+}
+
+// ===== Habits view =====
+function HabitsView({ habits, setSelectedHabit }) {
+  return (
+    <div className="space-y-3 slide-up">
+      <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-4">
+        Tüm Alışkanlıklar · {habits.length}
+      </div>
+      {habits.length === 0 && <EmptyState />}
+      {habits.map(h => {
+        const Icon = ICONS[h.icon] || Target;
+        const streak = currentStreakFor(h);
+        const total = totalDoneFor(h);
+        const identity = identityPct(h);
+        return (
+          <button
+            key={h.id}
+            onClick={() => setSelectedHabit(h.id)}
+            className="w-full text-left p-4 rounded-2xl bg-stone-950/60 border border-stone-900 hover:border-stone-800 transition"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-stone-900 flex items-center justify-center shrink-0">
+                <Icon size={16} className="text-stone-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <div className="text-stone-100 truncate text-sm">{h.name}</div>
+                  {h.keystone && <Shield size={10} className="text-amber-500 shrink-0" />}
+                </div>
+                {h.identity && <div className="serif italic text-xs text-stone-500 mt-0.5 truncate">{h.identity}</div>}
+                <div className="flex items-center gap-3 mt-2 text-[10px] mono text-stone-500 flex-wrap">
+                  <div className="flex items-center gap-1"><Flame size={10} className="text-amber-500" />{streak}</div>
+                  <div>{total} toplam</div>
+                  <div>{SLOTS[h.slot]?.label || '—'}</div>
+                  {h.category && <div className="text-stone-600">#{h.category}</div>}
+                  <div className={`${DIFFICULTIES[h.difficulty || 2].color}`}>{DIFFICULTIES[h.difficulty || 2].label}</div>
+                </div>
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="flex justify-between text-[9px] text-stone-600 mono mb-1">
+                <span className="tracking-wider uppercase">Kimlik</span>
+                <span>{identity}%</span>
+              </div>
+              <div className="h-0.5 bg-stone-900 rounded overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all" style={{ width: identity + '%' }} />
+              </div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ===== Stats view =====
+function StatsView({ habits, state, mom, level }) {
+  const year = useMemo(() => buildHeatmap(habits), [habits]);
+  const totals = habits.reduce((acc, h) => acc + totalDoneFor(h), 0);
+  const longestOverall = Math.max(0, ...habits.map(maxStreakFor));
+  const unlocked = state.achievements || [];
+
+  // Context analytics - best day of week
+  const dayStats = Array(7).fill(0).map(() => ({ done: 0, total: 0 }));
+  habits.forEach(h => {
+    for (let i = 0; i < 60; i++) {
+      const d = addDays(new Date(), -i);
+      if (!habitScheduledOn(h, d)) continue;
+      const k = dateKey(d);
+      const dow = d.getDay();
+      dayStats[dow].total++;
+      if (isHabitDoneOn(h, k)) dayStats[dow].done++;
+    }
+  });
+  const dayRates = dayStats.map((s, i) => ({
+    day: TURKISH_DAYS[i],
+    rate: s.total ? Math.round((s.done / s.total) * 100) : 0
+  }));
+
+  return (
+    <div className="space-y-5 slide-up">
+      <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Haritan</div>
+
+      {/* Heatmap */}
+      <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5 overflow-x-auto">
+        <div className="flex gap-[3px]">
+          {year.weeks.map((week, wi) => (
+            <div key={wi} className="flex flex-col gap-[3px]">
+              {week.map((day, di) => (
+                <div
+                  key={di}
+                  title={day ? `${day.date}: ${day.count}` : ''}
+                  className="w-[9px] h-[9px] rounded-[2px]"
+                  style={{ backgroundColor: day ? heatColor(day.count, year.max) : 'transparent' }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between mt-4 text-[10px] text-stone-500 mono">
+          <span>{year.startLabel}</span>
+          <div className="flex items-center gap-1">
+            <span>az</span>
+            {[0, 1, 2, 3, 4].map(i => (
+              <div key={i} className="w-[9px] h-[9px] rounded-[2px]" style={{ backgroundColor: heatColor(i, 4) }} />
+            ))}
+            <span>çok</span>
+          </div>
+          <span>bugün</span>
+        </div>
+      </div>
+
+      {/* Summary grid */}
+      <div className="grid grid-cols-2 gap-3">
+        <StatCard label="Seviye" value={level.level} suffix="" />
+        <StatCard label="XP" value={level.xp.toLocaleString('tr')} suffix="" />
+        <StatCard label="Toplam" value={totals} suffix="tmm" />
+        <StatCard label="En Uzun Seri" value={longestOverall} suffix="gün" />
+      </div>
+
+      {/* Achievements */}
+      <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5">
+        <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-4">
+          Rozetler · {unlocked.length} / {ACHIEVEMENTS.length}
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {ACHIEVEMENTS.map(a => {
+            const got = unlocked.includes(a.id);
+            const Ai = a.icon;
+            return (
+              <div
+                key={a.id}
+                className={`text-center p-3 rounded-xl border transition ${
+                  got ? 'bg-amber-950/20 border-amber-900/40' : 'bg-stone-950 border-stone-900 opacity-40'
+                }`}
+              >
+                <div className={`w-10 h-10 mx-auto rounded-full flex items-center justify-center mb-2 ${
+                  got ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-stone-950' : 'bg-stone-900 text-stone-600'
+                }`}>
+                  <Ai size={16} />
+                </div>
+                <div className={`text-[11px] ${got ? 'text-stone-200' : 'text-stone-500'}`}>{a.name}</div>
+                <div className="text-[9px] text-stone-600 mt-1 leading-tight">{a.desc}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Day-of-week heatbar */}
+      <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5">
+        <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-1">Hangi Günler Güçlüsün</div>
+        <div className="text-[11px] text-stone-500 serif italic mb-4">Son 60 gün · başarı oranları</div>
+        <div className="flex items-end gap-2 h-24">
+          {dayRates.map((d, i) => (
+            <div key={i} className="flex-1 flex flex-col items-center gap-1">
+              <div className="flex-1 w-full flex items-end">
+                <div
+                  className="w-full bg-gradient-to-t from-amber-600 to-amber-400 rounded-t-sm transition-all"
+                  style={{ height: d.rate + '%', minHeight: d.rate > 0 ? '4px' : '0' }}
+                />
+              </div>
+              <div className="text-[9px] text-stone-500 mono">{d.day}</div>
+              <div className="text-[9px] text-stone-400 mono">{d.rate}%</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Compound curve */}
+      <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5">
+        <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-1">Bileşik Etki</div>
+        <div className="serif italic text-xl text-stone-200 mb-4">Her gün %1 daha iyi</div>
+        <CompoundCurve days={Math.max(0, ...habits.map(totalDoneFor))} />
+      </div>
+
+      {/* Top streaks */}
+      {habits.length > 0 && (
+        <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5">
+          <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-4">Seriler</div>
+          <div className="space-y-3">
+            {[...habits]
+              .map(h => ({ h, streak: currentStreakFor(h), longest: maxStreakFor(h) }))
+              .sort((a, b) => b.streak - a.streak)
+              .slice(0, 5)
+              .map(({ h, streak, longest }) => {
+                const Icon = ICONS[h.icon] || Target;
+                return (
+                  <div key={h.id} className="flex items-center gap-3">
+                    <Icon size={14} className="text-stone-500" />
+                    <div className="flex-1 text-sm truncate">{h.name}</div>
+                    <div className="flex items-center gap-1 text-amber-400 mono text-xs">
+                      <Flame size={11} />{streak}
+                    </div>
+                    <div className="text-[10px] text-stone-600 mono">en uzun {longest}</div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ label, value, suffix }) {
+  return (
+    <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-4">
+      <div className="text-[9px] tracking-[0.25em] uppercase text-stone-500 mono">{label}</div>
+      <div className="flex items-baseline gap-1 mt-2">
+        <div className="serif text-3xl text-stone-100">{value}</div>
+        <div className="text-[10px] text-stone-600 mono">{suffix}</div>
+      </div>
+    </div>
+  );
+}
+
+function CompoundCurve({ days }) {
+  const limit = Math.max(30, days + 10);
+  const points = [];
+  for (let i = 0; i <= limit; i++) points.push({ x: i, y: Math.pow(1.01, i) });
+  const maxY = points[points.length - 1].y;
+  const w = 300, h = 80;
+  const path = points.map((p, i) => {
+    const x = (p.x / limit) * w;
+    const y = h - (p.y / maxY) * h;
+    return (i === 0 ? 'M' : 'L') + x + ',' + y;
+  }).join(' ');
+  const currentY = h - (Math.pow(1.01, days) / maxY) * h;
+  const currentX = (days / limit) * w;
+  return (
+    <svg viewBox={`0 0 ${w} ${h + 10}`} className="w-full">
+      <defs>
+        <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.4" />
+          <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${path} L${w},${h} L0,${h} Z`} fill="url(#cg)" />
+      <path d={path} fill="none" stroke="#f59e0b" strokeWidth="1.5" />
+      {days > 0 && (
+        <>
+          <circle cx={currentX} cy={currentY} r="4" fill="#f59e0b" />
+          <text x={currentX} y={currentY - 8} fill="#fbbf24" fontSize="9" textAnchor="middle" fontFamily="Geist Mono">×{Math.pow(1.01, days).toFixed(2)}</text>
+        </>
+      )}
+    </svg>
+  );
+}
+
+// ===== Add habit modal =====
+function AddHabitModal({ onClose, onAdd }) {
+  const [step, setStep] = useState(1);
+  const [data, setData] = useState({
+    name: '', identity: '', anchor: '',
+    slot: 'sabah', icon: 'target',
+    minimumVersion: '', temptationBundle: '', ifThenPlan: '', stake: '',
+    type: 'binary', target: 1, step: 1, unit: '',
+    difficulty: 2, keystone: false, category: 'Zihin',
+    schedule: { type: 'daily' },
+  });
+
+  const update = (updates) => setData(prev => ({ ...prev, ...updates }));
+
+  const presets = [
+    { name: 'Kitap oku',        identity: 'Kitap okuyan biriyim',        anchor: 'Sabah kahvesi demlendikçe', slot: 'sabah', icon: 'book',     minimumVersion: '1 sayfa aç', type: 'count', target: 10, unit: 'sayfa', difficulty: 2, category: 'Zihin' },
+    { name: 'İngilizce podcast', identity: 'İngilizce düşünen biriyim',   anchor: 'Salonda ısınma yaparken',   slot: 'ogle',  icon: 'language', minimumVersion: '2 dk dinle', type: 'duration', target: 20, unit: 'dk', difficulty: 1, category: 'Zihin' },
+    { name: 'AI uzmanlaşması',   identity: 'AI araçlarında ustalaşıyorum', anchor: 'İşten eve dönüşte',        slot: 'aksam', icon: 'brain',    minimumVersion: '5 dk karıştır', type: 'duration', target: 30, unit: 'dk', difficulty: 2, category: 'Mesleki' },
+    { name: 'Mesleki çalışma',   identity: 'Sürekli gelişen mühendisim',  anchor: 'Akşam kahvesi sonrası',     slot: 'aksam', icon: 'code',     minimumVersion: '10 dk göz at', type: 'duration', target: 30, unit: 'dk', difficulty: 3, category: 'Mesleki' },
+    { name: 'Spanish 2 dk',      identity: 'İspanyolca öğreniyorum',      anchor: 'Yatmadan önce',             slot: 'gece',  icon: 'sparkles', minimumVersion: '1 ders',      type: 'binary', difficulty: 1, category: 'Zihin' },
+  ];
+
+  const applyPreset = (p) => update(p);
+  const canSave = data.name.trim().length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center">
+      <div className="w-full max-w-xl bg-[#0f0e0d] border-t sm:border border-stone-800 sm:rounded-3xl max-h-[92vh] overflow-y-auto">
+        <div className="sticky top-0 bg-[#0f0e0d]/95 backdrop-blur border-b border-stone-900 px-5 py-4 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Yeni Alışkanlık · {step}/3</div>
+            <div className="serif italic text-xl text-stone-100 mt-0.5">
+              {step === 1 && 'Bir çekirdek ek'}
+              {step === 2 && 'Bilimsel tasarım'}
+              {step === 3 && 'Program'}
+            </div>
+          </div>
+          <button onClick={onClose} className="w-9 h-9 rounded-full bg-stone-900 flex items-center justify-center">
+            <X size={16} className="text-stone-400" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5">
+          {step === 1 && (
+            <>
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Hızlı başlangıç</div>
+                <div className="flex flex-wrap gap-2">
+                  {presets.map(p => (
+                    <button key={p.name} onClick={() => applyPreset(p)} className="text-xs px-3 py-1.5 rounded-full bg-stone-900 border border-stone-800 text-stone-300 hover:border-amber-600/50 hover:text-amber-300 transition">{p.name}</button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="h-px bg-stone-900" />
+
+              <Field label="Alışkanlık">
+                <input value={data.name} onChange={e => update({ name: e.target.value })} placeholder="örn. Kitap oku" className="w-full bg-transparent text-lg text-stone-100 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <Field label="Kimlik cümlesi" hint="Bu alışkanlık seni kim yapıyor?">
+                <input value={data.identity} onChange={e => update({ identity: e.target.value })} placeholder="örn. Kitap okuyan biriyim" className="w-full bg-transparent text-base serif italic text-amber-200/90 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Tip</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { k: 'binary', l: 'Yaptım/Yapmadım', d: 'İkili' },
+                    { k: 'count', l: 'Sayı', d: 'Sayfa, rep, vs.' },
+                    { k: 'duration', l: 'Süre', d: 'Dakika (zamanlayıcılı)' },
+                  ].map(t => (
+                    <button
+                      key={t.k}
+                      onClick={() => update({ type: t.k })}
+                      className={`p-3 rounded-xl border text-left transition ${data.type === t.k ? 'bg-amber-950/30 border-amber-700/60' : 'bg-stone-950 border-stone-900'}`}
+                    >
+                      <div className={`text-sm ${data.type === t.k ? 'text-amber-300' : 'text-stone-300'}`}>{t.l}</div>
+                      <div className="text-[9px] text-stone-500 mt-1 mono">{t.d}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {data.type !== 'binary' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Hedef">
+                    <input type="number" value={data.target} onChange={e => update({ target: parseInt(e.target.value) || 1 })} className="w-full bg-transparent text-lg text-stone-100 outline-none" />
+                  </Field>
+                  <Field label="Birim">
+                    <input value={data.unit} onChange={e => update({ unit: e.target.value })} placeholder={data.type === 'duration' ? 'dk' : 'sayfa'} className="w-full bg-transparent text-lg text-stone-100 placeholder:text-stone-700 outline-none" />
+                  </Field>
+                </div>
+              )}
+
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">İkon</div>
+                <div className="flex flex-wrap gap-2">
+                  {ICON_CHOICES.map(key => {
+                    const I = ICONS[key];
+                    return (
+                      <button key={key} onClick={() => update({ icon: key })} className={`w-10 h-10 rounded-xl border flex items-center justify-center transition ${data.icon === key ? 'bg-amber-950/30 border-amber-700/60 text-amber-300' : 'bg-stone-950 border-stone-900 text-stone-500'}`}>
+                        <I size={16} />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Kategori</div>
+                <div className="flex flex-wrap gap-2">
+                  {CATEGORIES.map(c => (
+                    <button key={c} onClick={() => update({ category: c })} className={`text-xs px-3 py-1.5 rounded-full border transition ${data.category === c ? 'bg-amber-950/30 border-amber-700/60 text-amber-300' : 'bg-stone-900 border-stone-800 text-stone-400'}`}>{c}</button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div className="text-xs text-stone-500 serif italic leading-relaxed">
+                Davranış biliminden bilinen en güçlü araçlar. Hepsini doldurmak zorunda değilsin — ama doldurdukların sürekliliğini artırır.
+              </div>
+
+              <Field label="Tetikleyici" hint="Habit stacking — Fogg, Clear">
+                <input value={data.anchor} onChange={e => update({ anchor: e.target.value })} placeholder="örn. Sabah kahvesi demlendikçe" className="w-full bg-transparent text-sm text-stone-300 placeholder:text-stone-700 outline-none mono" />
+              </Field>
+
+              <Field label="2-Dakika Versiyonu" hint="Yorgun günlerde zinciri kırma">
+                <input value={data.minimumVersion} onChange={e => update({ minimumVersion: e.target.value })} placeholder="örn. 1 sayfa aç" className="w-full bg-transparent text-sm text-stone-300 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <Field label="Temptation Bundle" hint="Sevdiğin X'i sadece bu habit sırasında yap — Milkman, 2014">
+                <input value={data.temptationBundle} onChange={e => update({ temptationBundle: e.target.value })} placeholder="örn. Sevdiğim podcast'i sadece salonda dinle" className="w-full bg-transparent text-sm text-stone-300 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <Field label="If-Then Planı" hint="Kaçırırsam ne yaparım? — Gollwitzer coping">
+                <input value={data.ifThenPlan} onChange={e => update({ ifThenPlan: e.target.value })} placeholder="örn. Kaçırırsam ertesi gün 2-dk versiyonunu ekstra yaparım" className="w-full bg-transparent text-sm text-stone-300 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <Field label="Söz / Bahis" hint="Commitment device — Thaler, stickK">
+                <input value={data.stake} onChange={e => update({ stake: e.target.value })} placeholder="örn. 30 gün kaçırmazsam Özge'ye iyi bir akşam yemeği" className="w-full bg-transparent text-sm text-stone-300 placeholder:text-stone-700 outline-none" />
+              </Field>
+
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Zorluk</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[1, 2, 3].map(n => (
+                    <button key={n} onClick={() => update({ difficulty: n })} className={`p-2 rounded-xl border text-center ${data.difficulty === n ? 'bg-amber-950/30 border-amber-700/60' : 'bg-stone-950 border-stone-900'}`}>
+                      <div className={DIFFICULTIES[n].color + ' text-sm'}>{DIFFICULTIES[n].label}</div>
+                      <div className="text-[9px] text-stone-500 mono">×{DIFFICULTIES[n].xp} XP</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button onClick={() => update({ keystone: !data.keystone })} className={`w-full flex items-center gap-3 p-4 rounded-xl border transition ${data.keystone ? 'bg-amber-950/30 border-amber-700/60' : 'bg-stone-950 border-stone-900'}`}>
+                <Shield size={18} className={data.keystone ? 'text-amber-400' : 'text-stone-500'} />
+                <div className="flex-1 text-left">
+                  <div className={`text-sm ${data.keystone ? 'text-amber-300' : 'text-stone-300'}`}>Temel Taş (Keystone)</div>
+                  <div className="text-[10px] text-stone-500 mono">Diğer alışkanlıkları tetikleyen ana alışkanlık · 2× XP</div>
+                </div>
+                <div className={`w-5 h-5 rounded-full border-2 ${data.keystone ? 'bg-amber-500 border-amber-500' : 'border-stone-700'}`}>
+                  {data.keystone && <Check size={12} strokeWidth={3} className="text-stone-950 mx-auto mt-0.5" />}
+                </div>
+              </button>
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Zaman Dilimi</div>
+                <div className="grid grid-cols-4 gap-2">
+                  {Object.entries(SLOTS).map(([k, s]) => {
+                    const SIcon = s.icon;
+                    return (
+                      <button key={k} onClick={() => update({ slot: k })} className={`p-3 rounded-xl border transition ${data.slot === k ? 'bg-amber-950/30 border-amber-700/60 text-amber-300' : 'bg-stone-950 border-stone-900 text-stone-500'}`}>
+                        <SIcon size={16} className="mx-auto" />
+                        <div className="text-[10px] mt-1 mono">{s.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-2">Sıklık</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(SCHEDULES).map(([k, s]) => (
+                    <button key={k} onClick={() => update({ schedule: { type: k, days: data.schedule?.days } })} className={`p-3 rounded-xl border transition text-sm ${data.schedule?.type === k ? 'bg-amber-950/30 border-amber-700/60 text-amber-300' : 'bg-stone-950 border-stone-900 text-stone-400'}`}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+
+                {data.schedule?.type === 'custom' && (
+                  <div className="mt-3 flex gap-1 justify-center">
+                    {[1, 2, 3, 4, 5, 6, 0].map(dow => {
+                      const days = data.schedule.days || [];
+                      const active = days.includes(dow);
+                      return (
+                        <button
+                          key={dow}
+                          onClick={() => {
+                            const newDays = active ? days.filter(d => d !== dow) : [...days, dow];
+                            update({ schedule: { type: 'custom', days: newDays } });
+                          }}
+                          className={`w-10 h-10 rounded-full text-xs mono ${active ? 'bg-amber-500 text-stone-950' : 'bg-stone-900 text-stone-500'}`}
+                        >
+                          {TURKISH_DAYS[dow]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 bg-[#0f0e0d]/95 backdrop-blur border-t border-stone-900 p-4 flex gap-3">
+          {step > 1 && (
+            <button onClick={() => setStep(step - 1)} className="flex-1 py-3 rounded-xl border border-stone-800 text-stone-400 text-sm">Geri</button>
+          )}
+          {step < 3 ? (
+            <button onClick={() => setStep(step + 1)} className="flex-1 py-3 rounded-xl bg-stone-800 text-stone-100 text-sm">İleri</button>
+          ) : (
+            <button onClick={() => canSave && onAdd(data)} disabled={!canSave} className={`flex-1 py-3 rounded-xl text-sm font-medium transition ${canSave ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-stone-900 text-stone-600'}`}>
+              Ekle
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between mb-1.5 gap-2">
+        <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">{label}</div>
+        {hint && <div className="text-[10px] text-stone-600 italic serif text-right">{hint}</div>}
+      </div>
+      <div className="pb-2 border-b border-stone-900 focus-within:border-amber-600/50 transition">{children}</div>
+    </div>
+  );
+}
+
+// ===== Habit detail modal =====
+function HabitDetail({ habit, onClose, onDelete, onUpdate, toggleHabit, addValue, setTimerHabit }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const year = useMemo(() => buildHeatmap(habit ? [habit] : []), [habit]);
+
+  if (!habit) return null;
+
+  const Icon = ICONS[habit.icon] || Target;
+  const streak = currentStreakFor(habit);
+  const longest = maxStreakFor(habit);
+  const total = totalDoneFor(habit);
+  const identity = identityPct(habit);
+  const todayKey = dateKey(new Date());
+  const todayDone = isHabitDoneOn(habit, todayKey);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md overflow-y-auto">
+      <div className="min-h-full">
+        <div className="max-w-xl mx-auto bg-[#0f0e0d] min-h-screen">
+          <div className="sticky top-0 bg-[#0f0e0d]/95 backdrop-blur border-b border-stone-900 px-5 py-4 flex items-center justify-between">
+            <button onClick={onClose} className="text-stone-400 flex items-center gap-2 text-sm">
+              <ArrowLeft size={16} /> geri
+            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => onUpdate(habit.id, { keystone: !habit.keystone })}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition ${
+                  habit.keystone ? 'bg-amber-950/30 text-amber-400' : 'bg-stone-900 text-stone-500'
+                }`}
+                title="Keystone"
+              >
+                <Shield size={14} />
+              </button>
+              <button onClick={() => setConfirmDelete(true)} className="w-9 h-9 rounded-full bg-stone-900 flex items-center justify-center text-stone-500 hover:text-rose-400">
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-5">
+            <div className="text-center py-4">
+              <div className="w-16 h-16 rounded-2xl bg-stone-900 flex items-center justify-center mx-auto mb-4">
+                <Icon size={24} className="text-amber-400" />
+              </div>
+              <h2 className="serif italic text-3xl text-stone-100">{habit.name}</h2>
+              {habit.identity && (
+                <div className="text-sm text-stone-400 mt-2 serif italic">"{habit.identity}"</div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <StatTile value={streak} label="Seri" highlight />
+              <StatTile value={longest} label="En Uzun" />
+              <StatTile value={total} label="Toplam" />
+            </div>
+
+            <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5">
+              <div className="flex items-baseline justify-between mb-2">
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Kimlik Oluşumu</div>
+                <div className="mono text-sm text-amber-400">{identity}%</div>
+              </div>
+              <div className="h-1.5 bg-stone-900 rounded overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-700" style={{ width: identity + '%' }} />
+              </div>
+              <div className="text-[11px] text-stone-500 mt-3 serif italic leading-relaxed">
+                Atomic Habits'e göre 100 tekrardan sonra davranış kimliğin bir parçası olmaya başlar.
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-stone-950/60 border border-stone-900 p-5 overflow-x-auto">
+              <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-3">Son 365 gün</div>
+              <div className="flex gap-[3px]">
+                {year.weeks.map((week, wi) => (
+                  <div key={wi} className="flex flex-col gap-[3px]">
+                    {week.map((day, di) => (
+                      <div key={di} className="w-[9px] h-[9px] rounded-[2px]" style={{ backgroundColor: day ? heatColor(day.count, 1) : 'transparent' }} />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Science fields display */}
+            {(habit.anchor || habit.minimumVersion || habit.temptationBundle || habit.ifThenPlan || habit.stake) && (
+              <div className="space-y-3">
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Bilimsel Tasarım</div>
+                {habit.anchor          && <DetailRow label="Tetikleyici"    value={habit.anchor} />}
+                {habit.minimumVersion  && <DetailRow label="2-dk versiyon"  value={habit.minimumVersion} />}
+                {habit.temptationBundle && <DetailRow label="Temptation"    value={habit.temptationBundle} />}
+                {habit.ifThenPlan      && <DetailRow label="If-then"        value={habit.ifThenPlan} />}
+                {habit.stake           && <DetailRow label="Söz / Bahis"    value={habit.stake} />}
+                {habit.slot            && <DetailRow label="Zaman"          value={`${SLOTS[habit.slot]?.label} · ${SLOTS[habit.slot]?.time}`} />}
+                <DetailRow label="Zorluk" value={DIFFICULTIES[habit.difficulty || 2].label + ' · ×' + DIFFICULTIES[habit.difficulty || 2].xp + ' XP'} />
+                {habit.category && <DetailRow label="Kategori" value={'#' + habit.category} />}
+              </div>
+            )}
+
+            {habit.type === 'duration' ? (
+              <button onClick={() => setTimerHabit(habit)} className="w-full py-4 rounded-2xl bg-amber-500 text-stone-950 font-medium hover:bg-amber-400 transition flex items-center justify-center gap-2">
+                <Play size={16} /> Zamanlayıcıyı Başlat
+              </button>
+            ) : habit.type === 'count' ? (
+              <div className="flex items-center gap-3">
+                <button onClick={() => addValue(habit, todayKey, -1)} className="w-14 h-14 rounded-2xl bg-stone-900 border border-stone-800 text-stone-400 flex items-center justify-center"><Minus /></button>
+                <div className="flex-1 py-4 rounded-2xl bg-stone-900/50 border border-stone-800 text-center">
+                  <div className="serif text-2xl text-stone-100">{habit.log?.[todayKey]?.value || 0} / {habit.target}</div>
+                  <div className="text-[10px] text-stone-500 mono mt-1">{habit.unit}</div>
+                </div>
+                <button onClick={() => addValue(habit, todayKey, 1)} className="w-14 h-14 rounded-2xl bg-amber-500 text-stone-950 flex items-center justify-center"><Plus /></button>
+              </div>
+            ) : (
+              <button onClick={() => toggleHabit(habit, todayKey)} className={`w-full py-4 rounded-2xl font-medium transition ${todayDone ? 'bg-stone-900 text-stone-400 border border-stone-800' : 'bg-amber-500 text-stone-950 hover:bg-amber-400'}`}>
+                {todayDone ? 'Bugün yapıldı ✓' : 'Bugün için işaretle'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {confirmDelete && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur flex items-center justify-center z-50 p-5">
+          <div className="bg-[#0f0e0d] border border-stone-800 rounded-2xl p-6 max-w-sm w-full pop-in">
+            <div className="serif italic text-xl text-stone-100 mb-2">Emin misin?</div>
+            <div className="text-sm text-stone-500 mb-6">"{habit.name}" ve tüm geçmişi kalıcı olarak silinecek.</div>
+            <div className="flex gap-3">
+              <button onClick={() => setConfirmDelete(false)} className="flex-1 py-2.5 rounded-xl border border-stone-800 text-stone-400 text-sm">Vazgeç</button>
+              <button onClick={() => onDelete(habit.id)} className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm">Sil</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatTile({ value, label, highlight }) {
+  return (
+    <div className="text-center p-3 rounded-xl bg-stone-950 border border-stone-900">
+      <div className={`serif text-3xl ${highlight ? 'text-amber-400' : 'text-stone-200'}`}>{value}</div>
+      <div className="text-[9px] tracking-[0.2em] uppercase text-stone-600 mono mt-1">{label}</div>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }) {
+  return (
+    <div className="flex items-start gap-3 py-2 border-b border-stone-900">
+      <div className="text-[10px] tracking-[0.25em] uppercase text-stone-500 mono w-28 shrink-0 pt-1">{label}</div>
+      <div className="text-stone-300 flex-1 text-sm">{value}</div>
+    </div>
+  );
+}
+
+// ===== Timer modal =====
+function TimerModal({ habit, onClose, onComplete, soundOn }) {
+  const targetMin = habit.target || 20;
+  const [seconds, setSeconds] = useState(targetMin * 60);
+  const [running, setRunning] = useState(true);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!running) return;
+    ref.current = setInterval(() => {
+      setSeconds(s => {
+        if (s <= 1) {
+          clearInterval(ref.current);
+          if (soundOn) playMilestone();
+          onComplete(targetMin);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(ref.current);
+  }, [running, targetMin, onComplete, soundOn]);
+
+  const pct = 1 - seconds / (targetMin * 60);
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-5">
+      <div className="max-w-md w-full text-center pop-in">
+        <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-3">Odak</div>
+        <div className="serif italic text-3xl text-stone-100 mb-1">{habit.name}</div>
+        {habit.temptationBundle && (
+          <div className="text-xs text-amber-400/70 serif italic mb-6">{habit.temptationBundle}</div>
+        )}
+
+        <div className="relative w-64 h-64 mx-auto mb-8">
+          <svg className="w-full h-full -rotate-90">
+            <circle cx="128" cy="128" r="120" fill="none" stroke="#1c1917" strokeWidth="4" />
+            <circle
+              cx="128" cy="128" r="120" fill="none"
+              stroke="#f59e0b" strokeWidth="4"
+              strokeDasharray={`${pct * 2 * Math.PI * 120} ${2 * Math.PI * 120}`}
+              strokeLinecap="round"
+              style={{ transition: 'stroke-dasharray 1s linear' }}
+            />
+          </svg>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="serif text-6xl text-stone-100 mono tabular-nums">{mm}:{ss}</div>
+          </div>
+        </div>
+
+        <div className="flex gap-3 justify-center">
+          <button onClick={() => setRunning(!running)} className="px-6 py-3 rounded-xl bg-stone-900 border border-stone-800 text-stone-300 flex items-center gap-2">
+            {running ? <><Pause size={14} /> Duraklat</> : <><Play size={14} /> Devam</>}
+          </button>
+          <button onClick={() => onComplete(Math.round((targetMin * 60 - seconds) / 60))} className="px-6 py-3 rounded-xl bg-amber-500 text-stone-950 font-medium">Bitir</button>
+          <button onClick={onClose} className="px-6 py-3 rounded-xl bg-stone-900 border border-stone-800 text-stone-500">İptal</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Weekly review modal =====
+function ReviewModal({ onClose, onSave, state }) {
+  const [answers, setAnswers] = useState({ win: '', lesson: '', focus: '' });
+  const weekHabits = (state.habits || []).map(h => {
+    let done = 0, sched = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(new Date(), -i);
+      if (!habitScheduledOn(h, d)) continue;
+      sched++;
+      if (isHabitDoneOn(h, dateKey(d))) done++;
+    }
+    return { name: h.name, done, sched };
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md overflow-y-auto flex items-start justify-center p-5">
+      <div className="w-full max-w-xl bg-[#0f0e0d] border border-stone-800 rounded-3xl mt-10 overflow-hidden">
+        <div className="px-6 pt-6 pb-4 border-b border-stone-900">
+          <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono">Pazar Düşüncesi</div>
+          <div className="serif italic text-2xl text-stone-100 mt-1">Haftayı gözden geçir</div>
+        </div>
+
+        <div className="p-6 space-y-5">
+          <div className="rounded-xl bg-stone-950 border border-stone-900 p-4">
+            <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-3">Haftanın tablosu</div>
+            <div className="space-y-1.5">
+              {weekHabits.map((h, i) => (
+                <div key={i} className="flex items-center gap-3 text-xs">
+                  <div className="flex-1 text-stone-300 truncate">{h.name}</div>
+                  <div className="mono text-stone-500">{h.done}/{h.sched}</div>
+                  <div className="w-16 h-1 bg-stone-900 rounded overflow-hidden">
+                    <div className="h-full bg-amber-500" style={{ width: (h.sched ? (h.done / h.sched) * 100 : 0) + '%' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <Field label="Bu hafta en büyük kazanım?">
+            <textarea value={answers.win} onChange={e => setAnswers({ ...answers, win: e.target.value })} rows="2" className="w-full bg-transparent text-sm text-stone-200 placeholder:text-stone-700 outline-none resize-none" placeholder="örn. 4 gün üst üste AI çalıştım" />
+          </Field>
+
+          <Field label="Ne öğrendim? Hangisi çalışmadı?">
+            <textarea value={answers.lesson} onChange={e => setAnswers({ ...answers, lesson: e.target.value })} rows="2" className="w-full bg-transparent text-sm text-stone-200 placeholder:text-stone-700 outline-none resize-none" placeholder="örn. Akşam yorgun olunca 2-dk versiyon bile yapmıyorum, sabaha almalıyım" />
+          </Field>
+
+          <Field label="Gelecek haftanın tek odağı?">
+            <textarea value={answers.focus} onChange={e => setAnswers({ ...answers, focus: e.target.value })} rows="2" className="w-full bg-transparent text-sm text-stone-200 placeholder:text-stone-700 outline-none resize-none" placeholder="örn. Kitap zincirini kırmamak" />
+          </Field>
+        </div>
+
+        <div className="p-4 border-t border-stone-900 flex gap-3">
+          <button onClick={onClose} className="flex-1 py-3 rounded-xl border border-stone-800 text-stone-400 text-sm">Sonra</button>
+          <button onClick={() => onSave(answers)} className="flex-1 py-3 rounded-xl bg-amber-500 text-stone-950 text-sm font-medium">Kaydet</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Settings =====
+function SettingsModal({ onClose, soundOn, setSoundOn, exportJson, importJson, apiKey, setApiKey, resetData }) {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [localKey, setLocalKey] = useState(apiKey);
+  const [showKey, setShowKey] = useState(false);
+
+  const saveKey = () => {
+    setApiKey(localKey.trim());
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center overflow-y-auto">
+      <div className="w-full max-w-xl bg-[#0f0e0d] border-t sm:border border-stone-800 sm:rounded-3xl my-auto">
+        <div className="px-5 py-4 border-b border-stone-900 flex items-center justify-between sticky top-0 bg-[#0f0e0d]/95 backdrop-blur">
+          <div className="serif italic text-xl text-stone-100">Ayarlar</div>
+          <button onClick={onClose} className="w-9 h-9 rounded-full bg-stone-900 flex items-center justify-center"><X size={16} className="text-stone-400" /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <SettingRow label="Ses" desc="Onay ve milestone sesleri">
+            <button onClick={() => setSoundOn(!soundOn)} className={`relative w-12 h-6 rounded-full transition ${soundOn ? 'bg-amber-500' : 'bg-stone-800'}`}>
+              <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition ${soundOn ? 'right-0.5' : 'left-0.5'}`} />
+            </button>
+          </SettingRow>
+
+          <div className="h-px bg-stone-900" />
+
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <Sparkle size={13} className="text-amber-400" />
+              <div className="text-[10px] tracking-[0.3em] uppercase text-stone-400 mono">AI Koç</div>
+            </div>
+            <div className="text-[11px] text-stone-500 mb-3 leading-relaxed">
+              Claude API anahtarın. <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" className="text-amber-400 underline">console.anthropic.com</a>'dan ücretsiz alabilirsin. Sadece senin tarayıcında saklanır, hiçbir yere gönderilmez.
+            </div>
+            <div className="flex gap-2">
+              <input
+                type={showKey ? 'text' : 'password'}
+                value={localKey}
+                onChange={e => setLocalKey(e.target.value)}
+                placeholder="sk-ant-api03-…"
+                className="flex-1 bg-stone-900 border border-stone-800 rounded-lg px-3 py-2 text-sm text-stone-200 mono placeholder:text-stone-700 outline-none focus:border-amber-700/50"
+              />
+              <button onClick={() => setShowKey(!showKey)} className="px-3 rounded-lg bg-stone-900 border border-stone-800 text-stone-500 text-xs">
+                {showKey ? 'Gizle' : 'Göster'}
+              </button>
+            </div>
+            <button
+              onClick={saveKey}
+              disabled={localKey === apiKey}
+              className={`w-full mt-2 py-2 rounded-lg text-sm transition ${
+                localKey === apiKey ? 'bg-stone-900 text-stone-600' : 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+              }`}
+            >
+              {apiKey && localKey === apiKey ? 'Kayıtlı ✓' : 'Kaydet'}
+            </button>
+          </div>
+
+          <div className="h-px bg-stone-900" />
+
+          <div>
+            <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-3">Veri</div>
+            <div className="space-y-2">
+              <button onClick={exportJson} className="w-full flex items-center gap-3 p-3 rounded-xl bg-stone-900 border border-stone-800 text-left hover:bg-stone-800">
+                <Download size={16} className="text-stone-400" />
+                <div>
+                  <div className="text-sm text-stone-200">JSON olarak dışa aktar</div>
+                  <div className="text-[10px] text-stone-500 mono">Tüm alışkanlıklar ve geçmiş</div>
+                </div>
+              </button>
+              <label className="w-full flex items-center gap-3 p-3 rounded-xl bg-stone-900 border border-stone-800 text-left hover:bg-stone-800 cursor-pointer">
+                <Upload size={16} className="text-stone-400" />
+                <div>
+                  <div className="text-sm text-stone-200">JSON'dan içe aktar</div>
+                  <div className="text-[10px] text-stone-500 mono">Mevcut veri değiştirilir</div>
+                </div>
+                <input type="file" accept="application/json" onChange={e => e.target.files[0] && importJson(e.target.files[0])} className="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div className="h-px bg-stone-900" />
+
+          {!confirmReset ? (
+            <button onClick={() => setConfirmReset(true)} className="w-full p-3 rounded-xl text-sm text-rose-400 hover:bg-rose-950/30 transition">Tüm veriyi sıfırla</button>
+          ) : (
+            <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-900/40">
+              <div className="text-sm text-rose-300 mb-3">Geri alınamaz. Emin misin?</div>
+              <div className="flex gap-2">
+                <button onClick={() => setConfirmReset(false)} className="flex-1 py-2 rounded-lg bg-stone-900 text-xs">Vazgeç</button>
+                <button onClick={resetData} className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-xs">Sıfırla</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SettingRow({ label, desc, children }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-2">
+      <div>
+        <div className="text-sm text-stone-200">{label}</div>
+        {desc && <div className="text-[10px] text-stone-500 mono mt-0.5">{desc}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// ===== Celebration =====
+function CelebrationOverlay({ data, onClose }) {
+  useEffect(() => {
+    // Generate confetti
+    const timer = setTimeout(onClose, 4000);
+    return () => clearTimeout(timer);
+  }, [onClose]);
+
+  const colors = ['#f59e0b', '#fb923c', '#fbbf24', '#fde68a', '#dc2626', '#84cc16'];
+  const confettis = Array(40).fill(0).map((_, i) => ({
+    left: Math.random() * 100,
+    delay: Math.random() * 0.5,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    rotation: Math.random() * 360,
+  }));
+
+  return (
+    <div className="fixed inset-0 z-50 pointer-events-none">
+      {confettis.map((c, i) => (
+        <div
+          key={i}
+          className="confetti"
+          style={{
+            left: c.left + '%',
+            backgroundColor: c.color,
+            animationDelay: c.delay + 's',
+            transform: `rotate(${c.rotation}deg)`,
+          }}
+        />
+      ))}
+      <div className="absolute inset-0 flex items-center justify-center p-5 pointer-events-auto" onClick={onClose}>
+        <div className="bg-gradient-to-br from-amber-950/90 to-stone-950/95 backdrop-blur-xl border border-amber-800/50 rounded-3xl p-8 max-w-sm text-center pop-in">
+          {data.type === 'achievement' && (() => {
+            const AIcon = data.data.icon;
+            return (
+              <>
+                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center mx-auto mb-4">
+                  <AIcon size={36} className="text-stone-950" />
+                </div>
+                <div className="text-[10px] tracking-[0.3em] uppercase text-amber-400 mono mb-2">Rozet açıldı</div>
+                <div className="serif italic text-3xl text-stone-100 mb-2">{data.data.name}</div>
+                <div className="text-sm text-stone-400">{data.data.desc}</div>
+              </>
+            );
+          })()}
+          {data.type === 'streak' && (
+            <>
+              <div className="text-6xl mb-3">🔥</div>
+              <div className="text-[10px] tracking-[0.3em] uppercase text-amber-400 mono mb-2">Milestone</div>
+              <div className="serif italic text-4xl text-stone-100 mb-2">{data.data.streak} gün</div>
+              <div className="text-sm text-stone-400">{data.data.habit.name}</div>
+              {data.data.streak === 66 && (
+                <div className="serif italic text-xs text-amber-300 mt-3">
+                  Araştırmalara göre bu alışkanlık artık otomatikleşmiş olmalı.
+                </div>
+              )}
+            </>
+          )}
+          <div className="text-[10px] text-stone-600 mono mt-4 tracking-wider">devam etmek için dokun</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== AI Coach Modal =====
+function CoachModal({ state, onClose, onSaveNote }) {
+  const [loading, setLoading] = useState(false);
+  const [response, setResponse] = useState(null);
+  const [error, setError] = useState(null);
+  const [selectedPrompt, setSelectedPrompt] = useState(null);
+
+  const apiKey = state.apiKey || '';
+  const hasKey = apiKey.trim().length > 0;
+
+  // Build habit summary for context
+  const habitSummary = useMemo(() => {
+    const habits = state.habits || [];
+    if (!habits.length) return 'Henüz alışkanlık yok.';
+    return habits.map(h => {
+      const streak = currentStreakFor(h);
+      const longest = maxStreakFor(h);
+      const total = totalDoneFor(h);
+
+      // Last 14 days pattern
+      const last14 = [];
+      for (let i = 13; i >= 0; i--) {
+        const d = addDays(new Date(), -i);
+        if (!habitScheduledOn(h, d)) { last14.push('·'); continue; }
+        last14.push(isHabitDoneOn(h, dateKey(d)) ? '✓' : '×');
+      }
+
+      // Day-of-week pattern last 60 days
+      const dowStats = Array(7).fill(0).map(() => ({ done: 0, total: 0 }));
+      for (let i = 0; i < 60; i++) {
+        const d = addDays(new Date(), -i);
+        if (!habitScheduledOn(h, d)) continue;
+        const dow = d.getDay();
+        dowStats[dow].total++;
+        if (isHabitDoneOn(h, dateKey(d))) dowStats[dow].done++;
+      }
+      const weakDays = dowStats
+        .map((s, i) => ({ day: TURKISH_DAYS_FULL[i], rate: s.total ? Math.round((s.done / s.total) * 100) : null }))
+        .filter(x => x.rate !== null && x.rate < 60)
+        .map(x => `${x.day} (%${x.rate})`);
+
+      return `- "${h.name}"${h.keystone ? ' [keystone]' : ''}
+  Kimlik: ${h.identity || '—'}
+  Tetikleyici: ${h.anchor || '—'}
+  Slot: ${SLOTS[h.slot]?.label || '—'}
+  Tip: ${h.type}${h.type !== 'binary' ? ` (hedef ${h.target} ${h.unit})` : ''}
+  Zorluk: ${DIFFICULTIES[h.difficulty || 2].label}
+  Mevcut seri: ${streak}, En uzun: ${longest}, Toplam: ${total}
+  Son 14 gün: ${last14.join(' ')}
+  Zayıf günler: ${weakDays.length ? weakDays.join(', ') : 'yok'}`;
+    }).join('\n\n');
+  }, [state]);
+
+  const mom = momentum(state.habits || []);
+  const level = xpToLevel(calcXP(state));
+
+  const prompts = [
+    {
+      id: 'weekly',
+      label: 'Haftalık analiz',
+      desc: 'Son haftamı değerlendir',
+      icon: '📊',
+      user: `Son 14 günlük alışkanlık verilerime bak ve şunları yap:
+1. En güçlü olduğum pattern'leri belirle (hangi alışkanlık + hangi gün + hangi slot kombinasyonu tutuyor)
+2. En zayıf noktaları göster, NEDEN zayıf olabileceklerine dair 1-2 hipotez sun
+3. Gelecek hafta için EN FAZLA 2 tane somut, küçük ayarlama öner (büyük değişiklik değil)
+
+Kısa ve direkt ol. Aşırı pozitif olma, dürüst ol.`,
+    },
+    {
+      id: 'pattern',
+      label: 'Pattern bul',
+      desc: 'Davranış örüntülerimi analiz et',
+      icon: '🔍',
+      user: `Alışkanlıklarımda dikkat çekici pattern'leri belirle. Örneğin:
+- Hangi kombinasyonlar birlikte tutuyor?
+- Bir alışkanlık başarısızsa, aynı gün başka hangisi etkileniyor?
+- Slot'lar arasında asimetri var mı?
+- Keystone habit etrafında nasıl bir dinamik var?
+
+Bana görmediğim bir şey söyle.`,
+    },
+    {
+      id: 'stuck',
+      label: 'Takıldım',
+      desc: 'Neden ilerleyemiyorum?',
+      icon: '🧗',
+      user: `Bir alışkanlıkta ya da genel olarak takıldım hissediyorum. Verilerime bakarak sence:
+1. Asıl problem nedir (motivasyon mu, tasarım mı, çevre mi)?
+2. Hangi alışkanlığın 2-dakika versiyonuna indirilmesi, hangisinin zorluğunun artırılması gerekiyor?
+3. Bana 3 soru sor ki kendim de düşünebileyim.`,
+    },
+    {
+      id: 'encourage',
+      label: 'Moral ver',
+      desc: 'Nerede ilerleme kaydettim?',
+      icon: '🌱',
+      user: `Başlangıçtan bu yana nerede ilerleme kaydettim? Abartmadan, somut verilerden yola çıkarak bana ne elde ettiğimi hatırlat. Self-compassion (Kristin Neff) tonunda yaz — disiplini aşırı övme, sadece olduğu gibi göster.`,
+    },
+    {
+      id: 'next',
+      label: 'Sıradaki adım',
+      desc: 'Şimdi ne eklemeliyim?',
+      icon: '🧭',
+      user: `Mevcut alışkanlık portföyüme bakarak:
+1. Şu anda eklememem gereken şeyleri söyle (dikkat dağıtıcı olabilecekler)
+2. Mevcut bir alışkanlığın üzerine inşa edebileceğim MAX 1 yeni alışkanlık öner
+3. Habit stacking formülüyle (X yaptıktan sonra Y) somut yaz`,
+    },
+    {
+      id: 'identity',
+      label: 'Kimlik kontrolü',
+      desc: 'Hangi kimliğe yaklaşıyorum?',
+      icon: '🧬',
+      user: `Alışkanlıklarıma ve kimlik cümlelerime bak. Atomic Habits'in "identity-based habits" yaklaşımıyla:
+1. Hangi kimliğe gerçekten yaklaşıyorum (davranışlarım bunu destekliyor)?
+2. Hangi kimlik iddiası sadece sözde kalmış, davranış desteklemiyor?
+3. Dürüst ol.`,
+    },
+  ];
+
+  const runCoach = async (prompt) => {
+    if (!hasKey) return;
+    setLoading(true);
+    setError(null);
+    setResponse(null);
+    setSelectedPrompt(prompt);
+
+    const systemPrompt = `Sen Özgür'ün kişisel alışkanlık koçusun. Atomic Habits (James Clear), BJ Fogg Tiny Habits, Katy Milkman How to Change ve Kristin Neff self-compassion araştırmalarına hakimsin. Türkçe cevap ver. Kısa ve net ol — madde madde değil, doğal konuşma dilinde. Aşırı övgü yapma, dürüst ol ama sert değil. Cevabın 250 kelimeyi geçmesin.
+
+Özgür'ün profili:
+- 33, İzmir, GIS/fotogrametri mühendisi, 4-gün Upper/Lower spor, İngilizce + İspanyolca öğreniyor
+- Zaman dilimleri: Sabah 07:50, İş 08:45, Spor 11:45-13:20, İş çıkışı 17:30
+
+Özgür'ün alışkanlık verileri (${new Date().toLocaleDateString('tr-TR')}):
+Momentum: ${mom.score}/100 (trend %${Math.round(mom.trend*100)})
+Seviye: L${level.level}, ${level.xp} XP
+Toplam tamamlama: ${totalDone(state)}
+En uzun seri: ${maxStreakEver(state)} gün
+
+Alışkanlıklar:
+${habitSummary}
+
+${(state.reviews || []).length > 0 ? `\nSon haftalık review:\n${JSON.stringify((state.reviews || []).slice(-1)[0])}\n` : ''}
+${(state.coachNotes || []).length > 0 ? `\nÖnceki koç yorumları (en yeniden eskiye):\n${(state.coachNotes || []).slice(0, 3).map(n => '- ' + n.text.substring(0, 150)).join('\n')}\n` : ''}`;
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-5',
+          max_tokens: 800,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: prompt.user }],
+        }),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || `API hatası: ${res.status}`);
+      }
+
+      const data = await res.json();
+      const text = (data.content || [])
+        .filter(b => b.type === 'text')
+        .map(b => b.text)
+        .join('\n')
+        .trim();
+
+      setResponse(text);
+      onSaveNote(`[${prompt.label}] ${text}`);
+    } catch (e) {
+      setError(e.message || 'Bilinmeyen hata');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md overflow-y-auto">
+      <div className="min-h-full">
+        <div className="max-w-xl mx-auto bg-[#0f0e0d] min-h-screen">
+          <div className="sticky top-0 bg-[#0f0e0d]/95 backdrop-blur border-b border-stone-900 px-5 py-4 flex items-center justify-between z-10">
+            <button onClick={onClose} className="text-stone-400 flex items-center gap-2 text-sm">
+              <ArrowLeft size={16} /> geri
+            </button>
+            <div className="flex items-center gap-2">
+              <Sparkle size={14} className="text-amber-400" />
+              <div className="serif italic text-lg text-stone-100">AI Koç</div>
+            </div>
+            <div className="w-16" />
+          </div>
+
+          <div className="p-5 space-y-5">
+            {!hasKey && (
+              <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-900/40">
+                <div className="text-sm text-amber-300 serif italic mb-2">Önce API anahtarı ekle</div>
+                <div className="text-xs text-stone-400 leading-relaxed mb-3">
+                  AI Koç senin verilerini Claude'a gönderip sana özel yorum yapar. Ayarlar menüsünden <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" className="text-amber-400 underline">console.anthropic.com</a>'dan aldığın anahtarı kaydet.
+                </div>
+                <div className="text-[11px] text-stone-500 mono">
+                  Anahtar sadece senin tarayıcında kalır.
+                </div>
+              </div>
+            )}
+
+            {hasKey && !response && !loading && !error && (
+              <>
+                <div className="text-center py-4">
+                  <div className="serif italic text-xl text-stone-200">Ne hakkında konuşalım?</div>
+                  <div className="text-xs text-stone-500 mt-2">Verilerine bakıp sana özel yorum yazacağım.</div>
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  {prompts.map(p => (
+                    <button
+                      key={p.id}
+                      onClick={() => runCoach(p)}
+                      className="text-left p-4 rounded-2xl bg-stone-950/60 border border-stone-900 hover:border-amber-700/40 transition flex items-center gap-3"
+                    >
+                      <div className="text-2xl">{p.icon}</div>
+                      <div className="flex-1">
+                        <div className="text-sm text-stone-200">{p.label}</div>
+                        <div className="text-[11px] text-stone-500 serif italic mt-0.5">{p.desc}</div>
+                      </div>
+                      <ChevronRight size={14} className="text-stone-600" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {loading && (
+              <div className="py-20 text-center">
+                <Loader2 size={32} className="text-amber-400 mx-auto animate-spin mb-4" />
+                <div className="serif italic text-lg text-stone-300">Düşünüyor…</div>
+                <div className="text-[11px] text-stone-500 mt-2 mono">Verilerini analiz ediyor</div>
+              </div>
+            )}
+
+            {error && (
+              <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-900/40">
+                <div className="text-sm text-rose-300 serif italic mb-2">Bir şeyler ters gitti</div>
+                <div className="text-xs text-stone-400 mono break-all">{error}</div>
+                <button onClick={() => { setError(null); setSelectedPrompt(null); }} className="mt-3 text-xs text-amber-400 underline">Tekrar dene</button>
+              </div>
+            )}
+
+            {response && !loading && (
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-gradient-to-br from-amber-950/30 to-stone-950/60 border border-amber-900/30 p-5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Sparkle size={12} className="text-amber-400" />
+                    <div className="text-[10px] tracking-[0.3em] uppercase text-amber-400 mono">{selectedPrompt?.label}</div>
+                  </div>
+                  <div className="text-sm text-stone-200 leading-relaxed whitespace-pre-wrap serif">
+                    {response}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => { setResponse(null); setError(null); setSelectedPrompt(null); }}
+                    className="flex-1 py-3 rounded-xl bg-stone-900 border border-stone-800 text-stone-300 text-sm"
+                  >
+                    Başka soru sor
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* History */}
+            {!loading && !response && (state.coachNotes || []).length > 0 && (
+              <div className="pt-4">
+                <div className="text-[10px] tracking-[0.3em] uppercase text-stone-500 mono mb-3">Geçmiş yorumlar</div>
+                <div className="space-y-2">
+                  {(state.coachNotes || []).slice(0, 5).map((n, i) => (
+                    <div key={i} className="p-3 rounded-xl bg-stone-950/60 border border-stone-900">
+                      <div className="text-[10px] text-stone-600 mono mb-1">
+                        {new Date(n.ts).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                      <div className="text-xs text-stone-400 serif italic leading-relaxed line-clamp-3">
+                        {n.text.length > 200 ? n.text.substring(0, 200) + '…' : n.text}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Toast =====
+function Toast({ message, onClose }) {
+  useEffect(() => {
+    const t = setTimeout(onClose, 2500);
+    return () => clearTimeout(t);
+  }, [onClose]);
+  return (
+    <div className="fixed bottom-24 left-0 right-0 flex justify-center z-50 px-5 pointer-events-none">
+      <div className="bg-stone-900 border border-stone-800 rounded-full px-5 py-2.5 text-sm text-stone-200 toast-in shadow-2xl">
+        {message}
+      </div>
+    </div>
+  );
+}
+
+// ===== Utilities =====
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 6) return 'İyi geceler.';
+  if (h < 12) return 'Günaydın.';
+  if (h < 17) return 'İyi günler.';
+  if (h < 21) return 'İyi akşamlar.';
+  return 'İyi geceler.';
+}
+function formatDate(d) {
+  return `${TURKISH_DAYS_FULL[d.getDay()]}, ${d.getDate()} ${TURKISH_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+function heatColor(count, max) {
+  if (!count) return '#1c1917';
+  const pct = Math.min(1, count / Math.max(1, max));
+  if (pct < 0.25) return '#451a03';
+  if (pct < 0.5)  return '#78350f';
+  if (pct < 0.75) return '#b45309';
+  return '#f59e0b';
+}
+function buildHeatmap(habits) {
+  const today = new Date();
+  const startDate = addDays(today, -364);
+  const startDay = (startDate.getDay() + 6) % 7;
+  const pad = startDay;
+  const weeks = [];
+  let current = [];
+  for (let i = 0; i < pad; i++) current.push(null);
+  let max = 0;
+  for (let i = 0; i < 365; i++) {
+    const d = addDays(startDate, i);
+    const k = dateKey(d);
+    let count = 0;
+    habits.forEach(h => { if (isHabitDoneOn(h, k)) count++; });
+    if (count > max) max = count;
+    current.push({ date: k, count });
+    if (current.length === 7) { weeks.push(current); current = []; }
+  }
+  if (current.length) {
+    while (current.length < 7) current.push(null);
+    weeks.push(current);
+  }
+  return { weeks, max: Math.max(1, max), startLabel: `${TURKISH_MONTHS[startDate.getMonth()]} ${startDate.getFullYear()}` };
+}
+function defaultState() {
+  return { habits: [], achievements: [], reviews: [], coachNotes: [], apiKey: '' };
+}
+function migrateV1(old) {
+  return {
+    ...defaultState(),
+    habits: (old.habits || []).map(h => ({
+      ...h,
+      type: h.type || 'binary',
+      target: h.target || 1,
+      difficulty: h.difficulty || 2,
+      category: h.category || 'Zihin',
+      schedule: h.schedule || { type: 'daily' },
+      keystone: h.keystone || false,
+      temptationBundle: h.temptationBundle || '',
+      ifThenPlan: h.ifThenPlan || '',
+      stake: h.stake || '',
+    })),
+  };
+}
+function migrateV2(old) {
+  return {
+    ...defaultState(),
+    habits: old.habits || [],
+    achievements: old.achievements || [],
+    reviews: old.reviews || [],
+  };
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(Cekirdek));
+</script>
+
+</body>
+</html>
